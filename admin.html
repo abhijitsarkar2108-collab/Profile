@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Admin Panel</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:600px;margin:auto;padding:20px;color-scheme:light dark}
+input,textarea,button{box-sizing:border-box;font:inherit;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #888}
+input,textarea{width:100%}fieldset{border-radius:10px;margin-bottom:10px}button{cursor:pointer}
+#msg{position:sticky;bottom:0;background:#f2b134;color:#000;padding:8px;border-radius:8px}
+</style></head><body>
+<h1>Admin Panel</h1>
+<input id="owner" placeholder="GitHub username">
+<input id="repo" placeholder="Repository name">
+<input id="token" type="password" placeholder="GitHub token">
+<button id="load">Log in</button>
+<div id="editor" hidden><div id="form"></div><button id="save">Save changes</button></div>
+<p id="msg" role="status">Enter your details and log in.</p>
+<script>
+const $=id=>document.getElementById(id);
+let data,sha;
+const fields={name:"Name",title:"Headline",about:"About you",available:"Status (e.g. Available for work)",location:"Location",email:"Email",whatsapp:"WhatsApp (with country code)",github:"GitHub URL",linkedin:"LinkedIn URL",resume:"CV URL",theme:"Theme: gold, blue or light"};
+const lists={stats:["Key results (real numbers only)",{value:"Number (e.g. 25+)",name:"What it measures"}],experience:["Experience and education",{name:"Role or degree",place:"Company or institute",period:"Years",desc:"What you achieved"}],services:["What I can do for you",{name:"Service",desc:"Short description"}],testimonials:["Testimonials (real ones only)",{desc:"What they said",name:"Name and role"}],badges:["Main skills (badges)",{name:"Skill"}],skills:["Other skills",{name:"Skill",desc:"Short description"}],works:["My work",{name:"Project name",url:"Link (https://...)",desc:"Short description",image:"Screenshot URL (optional)",tags:"Tools used"}]};
+for(const k of["owner","repo"])$(k).value=localStorage.getItem(k)||"";
+const api=async opt=>fetch(`https://api.github.com/repos/${$("owner").value.trim()}/${$("repo").value.trim()}/contents/data.json`,{cache:"no-store",...opt,headers:{Authorization:"Bearer "+$("token").value.trim(),Accept:"application/vnd.github+json"}});
+const enc=s=>btoa(Array.from(new TextEncoder().encode(s),c=>String.fromCharCode(c)).join(""));
+const dec=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g,"")),c=>c.charCodeAt(0)));
+function add(parent,tag,text){const e=document.createElement(tag);if(text)e.textContent=text;parent.append(e);return e}
+function input(parent,obj,key,label){const i=add(parent,key==="about"||key==="desc"?"textarea":"input");i.placeholder=label;i.setAttribute("aria-label",label);i.value=obj[key]||"";i.oninput=()=>obj[key]=i.value}
+function draw(){
+ const f=$("form");f.textContent="";
+ add(f,"h3","Profile photo");const file=add(f,"input");file.type="file";file.accept="image/*";
+ file.onchange=async()=>{const img=await createImageBitmap(file.files[0]),c=document.createElement("canvas"),s=Math.min(img.width,img.height);c.width=c.height=400;
+  c.getContext("2d").drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,400,400);data.photo=c.toDataURL("image/jpeg",.85);$("msg").textContent="Photo ready. Press Save changes."};
+ for(const k in fields)input(f,data,k,fields[k]);
+ for(const k in lists){
+  const[title,shape]=lists[k];add(f,"h3",title);data[k]=data[k]||[];
+  data[k].forEach((item,n)=>{const box=add(f,"fieldset");for(const p in shape)input(box,item,p,shape[p]);
+   add(box,"button","Delete").onclick=()=>{if(confirm("Delete this item?")){data[k].splice(n,1);draw()}};
+   if(n)add(box,"button","Move up").onclick=()=>{data[k].splice(n-1,2,item,data[k][n-1]);draw()}});
+  add(f,"button","+ Add").onclick=()=>{data[k].push({});draw()};
+ }
+}
+$("load").onclick=async()=>{try{
+ const r=await api();if(!r.ok)throw r.status;const j=await r.json();sha=j.sha;data=JSON.parse(dec(j.content));
+ for(const k of["owner","repo"])localStorage.setItem(k,$(k).value);
+ draw();$("editor").hidden=false;$("msg").textContent="Logged in.";
+}catch(e){$("msg").textContent="Login failed ("+e+"). Check the username, repository, token and data.json."}};
+$("save").onclick=async()=>{$("save").disabled=true;$("msg").textContent="Saving...";try{
+ const r=await api({method:"PUT",body:JSON.stringify({message:"Update portfolio",content:enc(JSON.stringify(data)),sha})});
+ if(!r.ok)throw r.status;sha=(await r.json()).content.sha;$("msg").textContent="Saved. The public site updates in a minute or two.";
+}catch(e){$("msg").textContent="Save failed ("+e+"). Check token permission, or reload and try again."}$("save").disabled=false};
+</script></body></html>
